@@ -1,0 +1,10 @@
+# Colab and Kaggle already have torch, numpy, pandas, scikit-learn, matplotlib and OpenCV.
+torch>=2.1
+torchvision>=0.16
+numpy
+pandas
+scikit-learn
+matplotlib
+opencv-python-headless
+yfinance>=1.0
+gradio>=4.0
