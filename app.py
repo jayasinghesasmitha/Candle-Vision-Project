@@ -32,10 +32,10 @@ def build(model_path):
             top = "# No pattern on the newest candle\nEarlier patterns are labelled on the chart."
         top += "\n\nThe textbook signal is what trading books teach. It is not a forecast."
         warning = f"**{model.warning()}** " if model.warning() else ""
-        ai = (f"### AI direction model: {r['zone']}\n{warning}Score {r['score']:.3f} for the next "
+        ai = (f"## AI prediction, next {model.cfg.horizon} candles: {r['zone']}\n{warning}Score {r['score']:.3f} for the next "
               f"{model.cfg.horizon} candles (SELL at {model.zones['sell']:.3f} or lower, BUY at "
               f"{model.zones['buy']:.3f} or higher). {r['track_record']}\n\n*{NOTE}*")
-        rows = [[f"{len(r['history']) - 1 - i} candles ago" if i < len(r["history"]) - 1 else "newest", p, MEANING[p]]
+        rows = [[f"{(k := len(r['history']) - 1 - i)} candle{'s' if k > 1 else ''} ago" if i < len(r["history"]) - 1 else "newest", p, MEANING[p]]
                 for i, names in reversed(list(enumerate(r["history"]))) for p in names or [] if MEANING[p] != "none"]
         return top, r["pattern_image"], rows, ai, r["found_image"], r["model_image"], r["heat_image"]
 
@@ -51,12 +51,12 @@ def build(model_path):
                 if samples:
                     gr.Examples([[s] for s in samples], inputs=[image])
             with gr.Column():
+                ai = gr.Markdown()
                 top = gr.Markdown()
                 table = gr.Dataframe(headers=["When", "Pattern", "Books say"], label="All patterns on this chart",
                                      interactive=False)
         labelled = gr.Image(label="Patterns on your chart (green = books say up, red = down, grey dot = Doji)")
-        with gr.Accordion("AI direction model and reading check", open=False):
-            ai = gr.Markdown()
+        with gr.Accordion("Reading check and what the AI sees", open=False):
             found = gr.Image(label="Reading check: every box must fit its candle")
             with gr.Row():
                 seen = gr.Image(label="What the AI sees")

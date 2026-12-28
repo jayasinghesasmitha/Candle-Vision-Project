@@ -52,7 +52,50 @@ def _colour_mask(rgb, hsv, ranges):
         if score > best_score:
             best, best_score = colour, score
     dist = np.abs(rgb.astype(np.int32) - best).max(axis=2)
-    return hue_ok & (dist < 60)
+    return hue_ok & (dist < 60), best
+
+
+def _soft_mask(rgb, colour):
+    """Pixels that are a mix of the background and the candle colour.
+    Thin wicks look pale in many screenshots, because the app or the browser smooths them."""
+    small = rgb[::4, ::4].reshape(-1, 3).astype(np.int32) // 8
+    codes, counts = np.unique(small[:, 0] * 1024 + small[:, 1] * 32 + small[:, 2], return_counts=True)
+    c = codes[counts.argmax()]
+    background = np.array([c // 1024, c // 32 % 32, c % 32]) * 8.0 + 4
+    line = colour - background
+    diff = rgb.astype(np.float32) - background.astype(np.float32)
+    share = diff @ (line / (line @ line)).astype(np.float32)          # 0 = background, 1 = candle colour
+    rest = np.abs(diff - share[..., None] * line.astype(np.float32)).max(axis=2)
+    # Grid lines are grey. A pale wick is still colourful, so ask for part of the candle's colourfulness.
+    vivid = rgb.max(axis=2).astype(np.float32) - rgb.min(axis=2)
+    return (share > 0.3) & (share < 1.3) & (rest < 40) & (vivid > 0.6 * share * (colour.max() - colour.min()))
+
+
+def _extend_wicks(candle, soft, scale):
+    """Walk up and down from the candle and follow a thin line of the same colour, also if it is pale."""
+    x0, x1, w = candle["x0"], candle["x1"], candle["w"]
+    for step in (-1, 1):
+        y = candle["y0"] - 1 if step < 0 else candle["y1"]
+        end, missed, found = None, 0, 0
+        while 0 <= y < len(soft) and missed <= 3 * scale:      # a grid or price line may cut the wick
+            row = np.flatnonzero(soft[y, x0:x1])
+            thin = 0 < len(row) <= max(0.5 * w, 2 * scale) and abs(row.mean() + 0.5 - w / 2) <= 0.2 * w + scale
+            if thin:
+                end, missed, found = y, 0, found + 1
+            else:
+                missed += 1
+            y += step
+        if end is None or found < 2:
+            continue
+        extra = (candle["y0"] - end) if step < 0 else (end + 1 - candle["y1"])
+        rows = np.ones(extra)
+        if step < 0:
+            candle["rows"] = np.concatenate([rows, candle["rows"]])
+            candle["y0"] = end
+        else:
+            candle["rows"] = np.concatenate([candle["rows"], rows])
+            candle["y1"] = end + 1
+        candle["h"] = candle["y1"] - candle["y0"]
 
 
 def _pieces(mask, is_up):
@@ -89,7 +132,8 @@ def read_chart(rgb, min_candles=20, up_colour="auto"):
         rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
     hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
 
-    masks = {name: _colour_mask(rgb, hsv, r) for name, r in HUES.items()}
+    found = {name: _colour_mask(rgb, hsv, r) for name, r in HUES.items()}
+    masks = {k: v[0] if v else None for k, v in found.items()}
     red = masks["red"]
     others = {k: masks[k] for k in ("green", "blue") if masks[k] is not None}
     if red is None or not others:
@@ -142,8 +186,14 @@ def read_chart(rgb, min_candles=20, up_colour="auto"):
                     if 0 <= c["y0"] - p["y1"] <= 4 * scale or 0 <= p["y0"] - c["y1"] <= 4 * scale:
                         c.update(_join(c, p))
 
+    soft = {red_is_up: _soft_mask(rgb, found["red"][1]), not red_is_up: _soft_mask(rgb, found[other][1])}
+    for c in candles:
+        _extend_wicks(c, soft[c["up"]], scale)
+
     candles = _drop_outside(candles)
-    candles = _add_thin_candles(candles, wicks)
+    pale = [p for up, m in soft.items() for p in _pieces(m, up) if p["w"] <= 1.7 * typical + 1
+            and candles[0]["x1"] < p["x0"] and p["x1"] < candles[-1]["x0"]]    # only gaps inside the chart
+    candles = _add_thin_candles(candles, wicks + pale)
     if len(candles) < min_candles:
         raise ChartError(f"I can read only {len(candles)} candles, but the model needs {min_candles}. "
                          f"Show more candles, and leave a small gap between them.")
