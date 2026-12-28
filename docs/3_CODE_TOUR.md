@@ -26,6 +26,7 @@ USING IT
 | `candlevision/train.py` | The training loop |
 | `candlevision/evaluate.py` | Test results, baselines, charts |
 | `candlevision/patterns.py` | 17 textbook patterns as rules, and a test of each one |
+| `candlevision/pattern_test.py` | Tests how often patterns are named correctly from a picture |
 | `candlevision/screenshot.py` | Reads candles from a real screenshot |
 | `candlevision/predict.py` | Puts it all together for one image |
 | `candlevision/samples.py` | Draws fake screenshots for tests |

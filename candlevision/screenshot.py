@@ -216,3 +216,40 @@ def draw_boxes(chart, window):
         cv2.rectangle(img, (x0 - 2, y0 - 2), (x1 + 1, y1 + 1), (255, 140, 0) if used else (150, 150, 150),
                       2 if used else 1)
     return img
+
+
+SHORT = {"Doji": "Doji", "Hammer": "Hammer", "Hanging Man": "Hang Man", "Shooting Star": "Shoot Star",
+         "Inverted Hammer": "Inv Hammer", "Bullish Marubozu": "Bull Maru", "Bearish Marubozu": "Bear Maru",
+         "Bullish Engulfing": "Bull Engulf", "Bearish Engulfing": "Bear Engulf", "Bullish Harami": "Bull Harami",
+         "Bearish Harami": "Bear Harami", "Piercing Line": "Piercing", "Dark Cloud Cover": "Dark Cloud",
+         "Morning Star": "Morning Star", "Evening Star": "Evening Star", "Three White Soldiers": "3 Soldiers",
+         "Three Black Crows": "3 Crows"}
+
+
+def draw_patterns(chart, names_per_candle, meaning):
+    """The chart with every pattern labelled: green text = books say up, red = down. Doji only gets a dot."""
+    img = chart.image.copy()
+    height, width = img.shape[:2]
+    dark = img.mean() < 110
+    paint = {"up": (60, 220, 140) if dark else (0, 120, 60), "down": (255, 110, 110) if dark else (190, 0, 30)}
+    size = max(0.38, width / 3200)
+    taken = []
+    for (x0, y0, x1, y1), names in zip(chart.boxes, names_per_candle):
+        x = int(x0 + x1) // 2
+        for name in names or []:
+            if meaning[name] == "none":
+                cv2.circle(img, (x, int(y0) - 7), 3, (150, 150, 150), -1, cv2.LINE_AA)
+                continue
+            up = meaning[name] == "up"
+            (w, h), _ = cv2.getTextSize(SHORT[name], cv2.FONT_HERSHEY_SIMPLEX, size, 1)
+            tx = int(np.clip(x - w // 2, 2, width - w - 2))
+            # Up patterns go below the candle and down patterns above it. Move away until there is free space.
+            step = (h + 5) * (1 if up else -1)
+            ty = int(y1) + h + 8 if up else int(y0) - 8
+            while any(tx < b[2] and tx + w > b[0] and ty - h < b[3] and ty > b[1] for b in taken):
+                ty += step
+            ty = int(np.clip(ty, h + 2, height - 3))
+            taken.append((tx - 3, ty - h - 2, tx + w + 3, ty + 2))
+            cv2.line(img, (x, int(y1) + 2 if up else int(y0) - 2), (x, ty - h if up else ty + 2), paint[meaning[name]], 1)
+            cv2.putText(img, SHORT[name], (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, size, paint[meaning[name]], 1, cv2.LINE_AA)
+    return img

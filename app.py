@@ -25,14 +25,19 @@ def build(model_path):
             r = model(image, up_colour)
         except ChartError as err:
             raise gr.Error(str(err))
-        patterns = "\n".join(f"- **{p}** (books say: {MEANING[p]})" for p in r["patterns"])
-        warning = f"> **Warning:** {model.warning()}\n\n" if model.warning() else ""
-        text = (f"# {r['zone']}\n{warning}"
-                f"Direction for the next {model.cfg.horizon} candles. Score **{r['score']:.3f}** "
-                f"(SELL at {model.zones['sell']:.3f} or lower, BUY at {model.zones['buy']:.3f} or higher).\n\n"
-                f"**Track record.** {r['track_record']}\n\n"
-                f"**Named patterns on the last candles**\n\n{patterns or 'None.'}\n\n*{NOTE}*")
-        return text, r["found_image"], r["model_image"], r["heat_image"]
+        if r["patterns"]:
+            lines = "\n".join(f"- **{p}** (books say: {MEANING[p]}): {model.pattern_record(p)}." for p in r["patterns"])
+            top = f"# {', '.join(r['patterns'])}\n## Textbook signal: {r['signal']}\n{lines}"
+        else:
+            top = "# No pattern on the newest candle\nEarlier patterns are labelled on the chart."
+        top += "\n\nThe textbook signal is what trading books teach. It is not a forecast."
+        warning = f"**{model.warning()}** " if model.warning() else ""
+        ai = (f"### AI direction model: {r['zone']}\n{warning}Score {r['score']:.3f} for the next "
+              f"{model.cfg.horizon} candles (SELL at {model.zones['sell']:.3f} or lower, BUY at "
+              f"{model.zones['buy']:.3f} or higher). {r['track_record']}\n\n*{NOTE}*")
+        rows = [[f"{len(r['history']) - 1 - i} candles ago" if i < len(r["history"]) - 1 else "newest", p, MEANING[p]]
+                for i, names in reversed(list(enumerate(r["history"]))) for p in names or [] if MEANING[p] != "none"]
+        return top, r["pattern_image"], rows, ai, r["found_image"], r["model_image"], r["heat_image"]
 
     with gr.Blocks(title="CandleVision") as page:
         gr.Markdown(f"# CandleVision\nUpload a candlestick screenshot with at least {model.cfg.window} candles. "
@@ -46,12 +51,17 @@ def build(model_path):
                 if samples:
                     gr.Examples([[s] for s in samples], inputs=[image])
             with gr.Column():
-                text = gr.Markdown()
-                found = gr.Image(label="Check this first: orange boxes must match the last candles")
-                with gr.Row():
-                    seen = gr.Image(label="What the model sees")
-                    heat = gr.Image(label="Where it looks (bright = important)")
-        button.click(run, [image, colour], [text, found, seen, heat])
+                top = gr.Markdown()
+                table = gr.Dataframe(headers=["When", "Pattern", "Books say"], label="All patterns on this chart",
+                                     interactive=False)
+        labelled = gr.Image(label="Patterns on your chart (green = books say up, red = down, grey dot = Doji)")
+        with gr.Accordion("AI direction model and reading check", open=False):
+            ai = gr.Markdown()
+            found = gr.Image(label="Reading check: every box must fit its candle")
+            with gr.Row():
+                seen = gr.Image(label="What the AI sees")
+                heat = gr.Image(label="Where it looks (bright = important)")
+        button.click(run, [image, colour], [top, labelled, table, ai, found, seen, heat])
     return page
 
 

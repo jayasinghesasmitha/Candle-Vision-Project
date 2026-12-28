@@ -49,7 +49,7 @@ The program measures the candles in your picture, so the picture must be clear.
 - Use normal candles, filled, with two colours: green/red, teal/red or blue/red. TradingView's default colours work.
 - Wicks must have the same colour as the bodies.
 - Hide volume, moving averages and other indicators. Move the mouse away from the chart.
-- Show 25 to 100 candles. The newest candle must be visible on the right. The model uses the last 20.
+- **Zoom in: 30 to 40 candles on a full-screen chart is best.** The program can read up to about 100, but it names patterns less accurately. The newest candle must be visible on the right. The model uses the last 20.
 - Use a real screenshot, not a photo of the screen.
 - Use the timeframe you trained on. A model trained on daily candles knows nothing about 5-minute candles.
 - **Always check the orange boxes in the result.** If they do not fit the candles, ignore the prediction.

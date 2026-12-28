@@ -3,6 +3,7 @@
     python -m candlevision.predict my_chart.png --model models/my_model.pt
 """
 import argparse
+import json
 from pathlib import Path
 
 import cv2
@@ -10,9 +11,9 @@ import numpy as np
 import torch
 
 from .model import load_checkpoint
-from .patterns import MEANING, find_patterns
+from .patterns import MEANING, scan, textbook_signal
 from .render import render
-from .screenshot import ChartError, draw_boxes, read_chart
+from .screenshot import ChartError, draw_boxes, draw_patterns, read_chart
 
 
 def grad_cam(model, x):
@@ -38,6 +39,8 @@ class Predictor:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.cfg, self.models, ck = load_checkpoint(model_path, self.device)
         self.zones, self.metrics = ck["zones"], ck["metrics"]
+        stats = Path(model_path).parent / "pattern_stats.json"
+        self.stats = json.loads(stats.read_text()) if stats.exists() else None
 
     def score_ohlc(self, ohlc):
         """Last `window` candles as (candles, 4) -> score 0..1, model image, heatmap."""
@@ -58,14 +61,25 @@ class Predictor:
     def __call__(self, rgb, up_colour="auto"):
         chart = read_chart(rgb, self.cfg.window, up_colour)
         score, img, heat = self.score_ohlc(chart.ohlc)
-        found = [k for k, v in find_patterns(chart.ohlc[-self.cfg.window:]).items() if v[0]]
+        names = scan(chart.ohlc)            # patterns at every candle of the chart
+        found = names[-1]                   # patterns that finish on the newest candle
         zone = self.zone(score)
         colour = cv2.cvtColor(cv2.applyColorMap((heat * 255).astype(np.uint8), cv2.COLORMAP_INFERNO), cv2.COLOR_BGR2RGB)
         big = lambda im: cv2.resize(im, None, fx=6, fy=6, interpolation=cv2.INTER_NEAREST)
-        return dict(zone=zone, score=score, patterns=found, candles=len(chart.ohlc), chart=chart,
+        return dict(zone=zone, score=score, patterns=found, signal=textbook_signal(found), history=names,
+                    pattern_image=draw_patterns(chart, names, MEANING), candles=len(chart.ohlc), chart=chart,
                     found_image=draw_boxes(chart, self.cfg.window), model_image=big(img),
                     heat_image=cv2.addWeighted(big(img), 0.6, big(colour), 0.6, 0),
                     track_record=self.track_record(zone))
+
+    def pattern_record(self, name):
+        """What really happened after this pattern in the past."""
+        r = (self.stats or {}).get("patterns", {}).get(name)
+        if not r:
+            return "no history measured"
+        base, (lo, hi) = self.stats["base_rate"], r["range"]
+        text = f"price rose {r['went_up']:.1%} of the time after {r['count']:,} real cases (normal: {base:.1%})"
+        return text + (", so no clear effect" if lo <= base <= hi else "")
 
     def warning(self):
         """Empty text if the model showed skill on its test set."""
@@ -97,7 +111,7 @@ def main():
     ap.add_argument("image")
     ap.add_argument("--model", default="models/my_model.pt")
     ap.add_argument("--up-colour", choices=["auto", "green", "blue", "red"], default="auto")
-    ap.add_argument("--out", help="save a picture that shows the candles that were found")
+    ap.add_argument("--out", help="save the chart with all patterns labelled")
     a = ap.parse_args()
     bgr = cv2.imread(a.image)
     if bgr is None:
@@ -107,16 +121,19 @@ def main():
         r = model(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), a.up_colour)
     except ChartError as err:
         raise SystemExit(f"Could not read the chart: {err}")
-    print(f"Zone:     {r['zone']}   (next {model.cfg.horizon} candles)")
+    print(f"Pattern:  {', '.join(r['patterns']) or 'none on the newest candle'}")
+    print(f"Books say: {r['signal']}")
+    for name in r["patterns"]:
+        print(f"  {name}: {model.pattern_record(name)}")
+    print(f"\nAI zone:  {r['zone']}   (next {model.cfg.horizon} candles)")
     print(f"Score:    {r['score']:.3f}   (SELL <= {model.zones['sell']:.3f}, BUY >= {model.zones['buy']:.3f})")
     print(f"Candles:  found {r['candles']}, used the last {model.cfg.window}")
-    print("Patterns: " + (", ".join(f"{p} (books say: {MEANING[p]})" for p in r["patterns"]) or "none on the last candles"))
     print("Record:   " + r["track_record"])
     if model.warning():
         print("WARNING:  " + model.warning())
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-        cv2.imwrite(a.out, cv2.cvtColor(r["found_image"], cv2.COLOR_RGB2BGR))
+        cv2.imwrite(a.out, cv2.cvtColor(r["pattern_image"], cv2.COLOR_RGB2BGR))
         print("Saved", a.out)
 
 

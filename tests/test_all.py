@@ -102,6 +102,20 @@ def test_screenshot_reading():
     assert worst < 0.06
 
 
+def test_patterns_from_a_picture_match_the_real_prices():
+    from candlevision.patterns import scan
+    p = prices(4, 600)[["open", "high", "low", "close"]].to_numpy()
+    same = total = 0
+    for k in range(20):
+        true = p[600 * (k % 4) + 20 * k:][:40]
+        read = read_chart(fake_screenshot(true, size=(16, 8))).ohlc
+        for w, g in zip(scan(true), scan(read)):
+            if w is not None:
+                total += 1
+                same += set(w) == set(g)
+    assert same / total > 0.93, same / total
+
+
 def test_grey_wicks_are_refused():
     p = prices(1)[["open", "high", "low", "close"]].to_numpy()[:40].copy()
     p[:, 1], p[:, 2] = p[:, [0, 3]].max(1), p[:, [0, 3]].min(1)      # bodies only, as if wicks were not seen

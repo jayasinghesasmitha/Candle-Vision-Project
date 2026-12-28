@@ -4,8 +4,12 @@ The CNN does not use these. They are here so you can see textbook patterns by na
 and so you can MEASURE whether each one works:
 
     python -m candlevision.patterns --data data/prices.csv.gz
+
+The measured rates are saved in models/pattern_stats.json, and the app shows them next to each pattern.
 """
 import argparse
+import json
+from pathlib import Path
 
 import numpy as np
 
@@ -78,25 +82,57 @@ def find_patterns(ohlc):
     }
 
 
+def textbook_signal(names):
+    """BUY, SELL, MIXED or NEUTRAL: what trading books say about these patterns. This is a rule, not a forecast."""
+    claims = {MEANING[k] for k in names} - {"none"}
+    if claims == {"up"}:
+        return "BUY"
+    if claims == {"down"}:
+        return "SELL"
+    return "MIXED" if claims else "NEUTRAL"
+
+
+def scan(ohlc, lookback=20):
+    """Name the patterns at EVERY candle of one chart. Returns a list with one entry per candle:
+    None while there is too little history, otherwise a list of pattern names."""
+    x = np.asarray(ohlc)
+    n = len(x)
+    if n < lookback:
+        return [None] * n
+    found = find_patterns(np.stack([x[i - lookback + 1:i + 1] for i in range(lookback - 1, n)]))
+    return [None] * (lookback - 1) + [[k for k in MEANING if found[k][i]] for i in range(n - lookback + 1)]
+
+
 def main():
     from .config import Config
     from .dataset import load_splits
+    from .evaluate import bootstrap_range
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", default="data/prices.csv.gz")
+    ap.add_argument("--out", default="models/pattern_stats.json")
     a = ap.parse_args()
     train, _, _ = load_splits(a.data, Config())   # study on training data, keep the test set clean
     base = train.label.mean()
     chunks = [find_patterns(train[np.arange(i, min(i + 50000, len(train)))].prices(20))
               for i in range(0, len(train), 50000)]
     print(f"\nAll windows went up {base:.1%} of the time over the next 5 candles.\n")
-    print(f"{'pattern':22s}{'claim':>7s}{'count':>9s}{'went up':>10s}{'vs normal':>11s}")
+    print(f"{'pattern':22s}{'claim':>7s}{'count':>9s}{'went up':>10s}{'vs normal':>11s}   95% range")
+    stats = {"base_rate": float(base), "from": str(train.date.min())[:10], "to": str(train.date.max())[:10],
+             "patterns": {}}
     for name, claim in MEANING.items():
         hit = np.concatenate([c[name] for c in chunks])
         if hit.sum() < 30:
             print(f"{name:22s}{claim:>7s}{hit.sum():9,}   too few")
             continue
-        rate = train.label[hit].mean()
-        print(f"{name:22s}{claim:>7s}{hit.sum():9,}{rate:10.1%}{(rate - base) * 100:+10.1f}%")
+        some = train[hit]
+        rate = some.label.mean()
+        lo, hi = bootstrap_range(some, lambda i: some.label[i].mean(), rounds=200)
+        stats["patterns"][name] = dict(count=int(hit.sum()), went_up=float(rate), range=[lo, hi])
+        print(f"{name:22s}{claim:>7s}{hit.sum():9,}{rate:10.1%}{(rate - base) * 100:+10.1f}%   {lo:.1%} to {hi:.1%}"
+              f"{'' if lo <= base <= hi else '  <- outside luck'}")
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(stats, indent=1))
+    print(f"\nSaved {a.out}. With 17 patterns, about one can land 'outside luck' by chance.")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,13 @@
 # CandleVision
 
-Upload a candlestick chart image and get a zone for the next 5 candles: **BUY**, **SELL** or **NO CLEAR SIGNAL**. The result comes with the named patterns, a heatmap, and how often that zone was right in the past.
+Upload a candlestick chart image. The app:
+
+1. finds and labels 17 candlestick patterns on it (97% right on zoomed-in test charts),
+2. shows the textbook **BUY** or **SELL** signal of the newest pattern,
+3. shows what price really did after that pattern in the past,
+4. gives the opinion of a neural network about the next 5 candles.
+
+Naming a pattern is reliable. Predicting the price is not: see [results and limits](docs/4_RESULTS_AND_LIMITS.md).
 
 You do not need a dataset. The program downloads price history, draws the chart images itself, and takes the correct answers from what happened next.
 
@@ -27,7 +34,8 @@ Full instructions: [docs/1_STEP_BY_STEP.md](docs/1_STEP_BY_STEP.md)
 ```bash
 python tests/test_all.py                                  # check that everything works
 python -m candlevision.data --source yahoo                # 1. get prices
-python -m candlevision.patterns                           # 2. test the textbook patterns
+python -m candlevision.patterns                           # 2. does price obey the patterns?
+python -m candlevision.pattern_test --zoomed              #    are patterns named correctly from a picture?
 python -m candlevision.train --epochs 15 --ensemble 3     # 3. train
 python -m candlevision.evaluate                           # 4. honest test
 python -m candlevision.predict my_chart.png               # 5. one image

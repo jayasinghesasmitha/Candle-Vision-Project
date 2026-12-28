@@ -2,7 +2,27 @@
 
 Read this before you trust any prediction.
 
-## What I measured
+## Two different questions
+
+1. **Which pattern is in this picture?** The answer is already in the picture, so high accuracy is possible.
+2. **Where will price go next?** The answer is not in the picture. Nobody can promise high accuracy.
+
+### Question 1: naming the pattern
+
+`python -m candlevision.pattern_test --charts 1000 --seed 2 --zoomed` (and `--seed 1` without `--zoomed`)
+
+| 1,000 charts each, real stock prices | Zoomed in (30 to 40 candles, 1800 px wide) | Mixed sizes (30 to 80 candles) |
+|---|---|---|
+| Real patterns that were found | **97.7%** | 93.6% |
+| Named patterns that were right | **97.4%** | 94.5% |
+
+How it was tested: real prices were drawn as app-style charts. The program saw only the picture. Its answer was compared with the same pattern rules used on the real prices. So this measures *reading*, and "right" means "right by the rules in `patterns.py`". Books and websites define some patterns a little differently. The charts were drawn by this project, not taken from real apps.
+
+### Question 2: the direction
+
+The textbook signal (BUY or SELL) is what books say about the pattern. The app shows next to it how often price really rose after that pattern. For most patterns the difference from normal is small enough to be luck.
+
+## What I measured for the AI direction model
 
 These runs were done on a normal CPU with the code in this zip, one model each (no ensemble), and a smaller training set (`--stride 2` for the fake markets, `--stride 3` for the real one). All numbers are from the test period, which the model never saw.
 
@@ -20,7 +40,7 @@ The third line is the important one. The tool works, but on this real dataset, 2
 
 If the model had skill, these bars would rise from left to right.
 
-## Textbook patterns on real data
+## Textbook patterns on real data: does price obey them?
 
 I also tested the named patterns on 418,582 real windows (`python -m candlevision.patterns`). Price rose after 54.5% of all windows. After a **Bullish Engulfing** it rose 53.7% of the time, which is *less* than normal. After **Three Black Crows**, a "sell" pattern, it rose 57.7% of the time. On pure noise, the same test also showed differences of up to 4 points for the rarer patterns, so gaps of this size can be luck.
 
